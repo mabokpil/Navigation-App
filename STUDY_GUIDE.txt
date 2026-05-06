@@ -1,0 +1,384 @@
+================================================================================
+  여행 계획 웹앱 - 직접 만들기 가이드
+  (매개변수 정의 + 구현 단계)
+================================================================================
+
+📌 프로젝트 개요
+- 네이버 지도 API를 사용한 여행지 계획 웹앱
+- 역할: 여행지 추가 → 지도에 표시 → 길찾기
+
+================================================================================
+  Part 1: 전역 변수 및 매개변수 정의
+================================================================================
+
+【 Frontend: app.js - 전역 변수 】
+
+const destinations = []
+  - 타입: Array
+  - 역할: 추가된 모든 여행지를 저장
+  - 구조: [{ name: string, lat: number, lng: number }, ...]
+
+let map
+  - 타입: naver.maps.Map (객체)
+  - 역할: 네이버 지도 인스턴스
+
+let markerGroup = []
+  - 타입: Array (naver.maps.Marker 객체들)
+  - 역할: 화면에 표시된 모든 마커를 저장
+  - 용도: 지도 업데이트 시 기존 마커 제거
+
+let routeLine
+  - 타입: naver.maps.Polyline (또는 null)
+  - 역할: 여행지들을 빨간 선으로 연결
+
+let pathLine
+  - 타입: naver.maps.Polyline (또는 null)
+  - 역할: 길찾기 결과를 파란 선으로 표시
+
+
+【 Backend: server.js - 전역 변수 】
+
+const PORT
+  - 타입: number
+  - 기본값: 3000
+  - 출처: process.env.PORT 또는 기본값
+
+const NAVER_CLIENT_ID
+  - 타입: string
+  - 출처: process.env.NCP_CLIENT_ID (.env 파일)
+
+const NAVER_CLIENT_SECRET
+  - 타입: string
+  - 출처: process.env.NCP_CLIENT_SECRET (.env 파일)
+
+================================================================================
+  Part 2: 함수별 구현 단계
+================================================================================
+
+【 Stage 1: 지도 초기화 】
+
+함수명: initMap()
+역할: 지도를 처음 로드하고 UI 설정
+호출 시점: 네이버 지도 API 로드 완료 후 자동 호출
+
+구현 단계:
+  1. map 변수에 new naver.maps.Map() 생성
+     - 대상: "map" ID를 가진 HTML 요소
+     - 중심: LatLng(37.5665, 126.978) [서울]
+     - 줌: 12
+     - 옵션: zoomControl, mapTypeControl 활성화
+  
+  2. loadSampleDestinations() 호출
+  
+  3. attachUiEvents() 호출
+
+
+함수명: loadSampleDestinations()
+역할: 앱 시작 시 샘플 여행지 3개 로드
+구현:
+  - addDestination({ name: "경복궁", lat: 37.579617, lng: 126.977041 })
+  - addDestination({ name: "명동", lat: 37.56038, lng: 126.98684 })
+  - addDestination({ name: "N서울타워", lat: 37.551169, lng: 126.988227 })
+
+
+【 Stage 2: 데이터 관리 】
+
+함수명: addDestination(place)
+매개변수:
+  - place: { name: string, lat: number, lng: number }
+역할: destinations 배열에 새 여행지 추가
+구현:
+  1. destinations.push(place)
+  2. updateMap() 호출
+
+
+함수명: removeDestination(index)
+매개변수:
+  - index: number (배열의 인덱스)
+역할: destinations 배열에서 특정 여행지 제거
+구현:
+  1. destinations.splice(index, 1)
+  2. updateMap() 호출
+
+
+【 Stage 3: UI 업데이트 (가장 중요!) 】
+
+함수명: updateMap()
+역할: destinations 배열 변경 후 지도 화면 갱신
+구현 단계:
+  
+  1️⃣ 기존 마커 모두 제거
+     - markerGroup 배열의 각 요소에 setMap(null) 호출
+     - markerGroup 배열 비우기
+  
+  2️⃣ 기존 선들 제거
+     - routeLine이 존재하면: routeLine.setMap(null), routeLine = null
+     - pathLine이 존재하면: pathLine.setMap(null), pathLine = null
+  
+  3️⃣ 새 마커 그리기
+     - destinations 배열 순회 (forEach)
+     - 각 요소마다:
+       * new naver.maps.Marker 생성
+       * position: LatLng(lat, lng)
+       * title: place.name
+       * icon: { content: `<div>${index+1}</div>`, size: (30,30), anchor: (15,15) }
+       * 생성한 마커를 markerGroup 배열에 push
+  
+  4️⃣ drawStarLine() 호출
+  5️⃣ updateDestinationList() 호출
+  6️⃣ updateRouteSelectors() 호출
+  7️⃣ fitMapBounds() 호출
+
+
+함수명: drawStarLine()
+역할: destinations의 모든 장소를 빨간 선으로 연결
+조건: destinations.length >= 2 (2개 이상)
+구현:
+  1. 길이 확인 (< 2이면 return)
+  2. destinations 배열을 LatLng 배열로 변환
+  3. new naver.maps.Polyline 생성:
+     - path: LatLng 배열
+     - strokeColor: "#ff5a5f" (빨강)
+     - strokeOpacity: 0.8
+     - strokeWeight: 6
+     - strokeStyle: "shortdash" (점선)
+  4. routeLine 변수에 저장
+
+
+함수명: updateDestinationList()
+역할: 왼쪽 패널의 <ul id="destinationList"> 업데이트
+구현:
+  1. list 요소 = document.getElementById("destinationList")
+  2. list.innerHTML = "" (초기화)
+  3. destinations 배열 순회:
+     - 각 place와 index에 대해:
+       * new <li> 요소 생성
+       * innerHTML: `<span>${index+1}. ${name} (${lat}, ${lng})</span><button>삭제</button>`
+       * "삭제" 버튼에 click 리스너 추가 → removeDestination(index) 호출
+       * list에 appendChild
+  
+
+함수명: updateRouteSelectors()
+역할: 출발지/도착지 <select> 요소 업데이트
+구현:
+  1. startSelect = document.getElementById("startSelect")
+  2. endSelect = document.getElementById("endSelect")
+  3. 두 select 모두 innerHTML = "" (초기화)
+  4. destinations 배열 순회:
+     - 각 place와 index에 대해:
+       * startSelect에 <option> 추가: value=index, text=`${name} (${index+1})`
+       * endSelect에도 동일하게 추가
+
+
+함수명: fitMapBounds()
+역할: 모든 마커가 화면에 보이도록 지도 조정
+조건: destinations.length > 0
+구현:
+  1. 길이 확인 (0이면 return)
+  2. new naver.maps.LatLngBounds() 생성
+  3. destinations 배열 순회:
+     - 각 place에 대해: bounds.extend(LatLng(lat, lng))
+  4. map.fitBounds(bounds, 50) 호출 (padding: 50px)
+
+
+【 Stage 4: 사용자 이벤트 처리 】
+
+함수명: attachUiEvents()
+역할: 버튼 클릭 이벤트 리스너 등록
+구현:
+
+  [ "추가" 버튼 ]
+  1. document.getElementById("addPlaceBtn")에 click 리스너
+  2. 이벤트 핸들러:
+     - name = document.getElementById("placeName").value.trim()
+     - lat = parseFloat(document.getElementById("latitude").value)
+     - lng = parseFloat(document.getElementById("longitude").value)
+     - 검증: !name || isNaN(lat) || isNaN(lng) → showMessage() + return
+     - addDestination({ name, lat, lng }) 호출
+     - 입력 필드 3개 모두 비우기 ("")
+
+  [ "전체 삭제" 버튼 ]
+  1. document.getElementById("clearAllBtn")에 click 리스너
+  2. 이벤트 핸들러:
+     - destinations.length = 0
+     - updateMap() 호출
+
+  [ "길찾기 실행" 버튼 ]
+  1. document.getElementById("searchRouteBtn")에 click 리스너
+  2. searchTransitRoute 함수 호출
+
+
+【 Stage 5: API 호출 】
+
+함수명: searchTransitRoute() [async 함수]
+역할: 출발지와 도착지 사이의 길찾기 수행
+구현:
+  
+  1️⃣ 검증
+     - destinations.length < 2 → showMessage() + return
+     - startIndex = parseInt(document.getElementById("startSelect").value, 10)
+     - endIndex = parseInt(document.getElementById("endSelect").value, 10)
+     - startIndex === endIndex → showMessage() + return
+  
+  2️⃣ 변수 설정
+     - start = destinations[startIndex]
+     - end = destinations[endIndex]
+     - showMessage("대중교통 길찾기를 호출 중입니다...")
+  
+  3️⃣ API 호출 (try-catch)
+     - response = await fetch(`/api/route?startLat=${start.lat}&startLng=${start.lng}&endLat=${end.lat}&endLng=${end.lng}`)
+     - data = await response.json()
+     - data.path 존재 확인 (없으면 showMessage() + return)
+     - drawRoutePath(data.path) 호출
+     - summary 출력: showMessage(`예상 소요시간: ... 분, 거리: ... km`)
+  
+  4️⃣ 에러 처리 (catch)
+     - console.error(error)
+     - showMessage("길찾기 API 호출에 실패했습니다...")
+
+
+함수명: drawRoutePath(path)
+매개변수:
+  - path: Array [{ lat: number, lng: number }, ...]
+역할: 길찾기 결과를 파란 선으로 지도에 표시
+구현:
+  1. pathLine이 존재하면: pathLine.setMap(null)
+  2. path 배열을 LatLng 배열로 변환
+  3. new naver.maps.Polyline 생성:
+     - path: LatLng 배열
+     - strokeColor: "#3a9fff" (파랑)
+     - strokeOpacity: 0.9
+     - strokeWeight: 8
+  4. 경로 전체가 보이도록 fitBounds 호출
+
+
+함수명: showMessage(text)
+매개변수:
+  - text: string (표시할 메시지)
+역할: 오른쪽 패널의 routeInfo 박스에 메시지 표시
+구현:
+  - document.getElementById("routeInfo").textContent = text
+
+
+함수명: window.initMap = initMap (콜백)
+역할: 네이버 지도 API 로드 완료 후 자동 호출
+구현:
+  - window.initMap = initMap
+
+
+【 Stage 6: 백엔드 API 】
+
+엔드포인트: GET /api/route
+
+쿼리 매개변수:
+  - startLat: number (출발지 위도)
+  - startLng: number (출발지 경도)
+  - endLat: number (도착지 위도)
+  - endLng: number (도착지 경도)
+
+구현:
+  1. 매개변수 추출: const { startLat, startLng, endLat, endLng } = req.query
+  
+  2. 검증:
+     - 4개 매개변수 모두 존재 확인
+     - API 키 존재 확인
+  
+  3. 네이버 API URL 생성:
+     - https://naveropenapi.apigw.ntruss.com/map-direction/v1/transit
+       ?start=${startLng},${startLat}&goal=${endLng},${endLat}
+  
+  4. fetch로 호출:
+     - headers에 'X-NCP-APIGW-API-KEY-ID'와 'X-NCP-APIGW-API-KEY' 포함
+  
+  5. 응답 파싱:
+     - const json = await response.json()
+  
+  6. 데이터 변환:
+     - path = json.route?.traoptimal?.[0]?.path 또는 []
+       → 각 point: { lat: point[1], lng: point[0] }
+     - summary = { duration: ..., distance: ... }
+  
+  7. JSON 응답:
+     - res.json({ summary, path, raw: json })
+  
+  8. 에러 처리:
+     - catch로 500/502 상태 코드 반환
+
+
+【 Stage 7: 정적 파일 서빙 】
+
+구현:
+  - app.use(express.static(path.join(__dirname, '../frontend')))
+
+
+【 Stage 8: 서버 시작 】
+
+구현:
+  - app.listen(PORT, () => { console.log(...) })
+
+
+================================================================================
+  Part 3: 스타일링 (CSS)
+================================================================================
+
+【 기본 구조 】
+
+:root { CSS 변수 정의 }
+  - --bg: 배경색
+  - --text: 글자색
+  - --accent: 강조색 (버튼)
+  - --border: 테두리색
+  - --muted: 옅은 글자색
+
+body { 전체 배경, 폰트, 색상 }
+
+.app-shell { 최대 너비 1400px, 중앙 정렬 }
+
+.app-header { 제목 영역 }
+
+.app-main { 2열 그리드: 사이드바 | 지도 }
+  - .sidebar { 세로 배열 }
+    - .panel { 카드 스타일: 입력폼, 장소목록, 길찾기 }
+    - .destination-list { 목록 }
+    - .route-info { 길찾기 정보 }
+  - .map-area { 지도 영역 }
+    - .map { 네이버 지도 }
+
+@media (max-width: 980px) { 모바일 반응형 }
+
+
+================================================================================
+  Part 4: 네이버 API 설정
+================================================================================
+
+backend/.env 파일에 입력할 값:
+  NCP_CLIENT_ID=YOUR_NAVER_CLIENT_ID
+  NCP_CLIENT_SECRET=YOUR_NAVER_CLIENT_SECRET
+  PORT=3000
+
+frontend/index.html에서 수정할 부분:
+  <script src="https://openapi.map.naver.com/openapi/v3/maps.js?ncpClientId=YOUR_NAVER_CLIENT_ID&callback=initMap"></script>
+  → YOUR_NAVER_CLIENT_ID를 실제 클라이언트 ID로 교체
+
+================================================================================
+  Part 5: 실행 순서
+================================================================================
+
+1. backend 폴더에서 npm install
+2. backend/.env 작성 (API 키 입력)
+3. frontend/index.html에서 클라이언트 ID 입력
+4. npm start로 서버 시작
+5. http://localhost:3000 브라우저 접속
+
+================================================================================
+  Part 6: 디버깅 팁
+================================================================================
+
+- console.log()를 활용하여 변수 값 확인
+- 브라우저 개발자 도구 (F12) → Console 탭에서 에러 확인
+- 네이버 지도 객체가 제대로 로드되었는지 확인: window.naver.maps.Map 존재 여부
+- 배열 상태 확인: console.log(destinations)
+- API 호출 상태 확인: 백엔드 콘솔 로그, 네트워크 탭 (F12 → Network)
+
+================================================================================
+EOF
